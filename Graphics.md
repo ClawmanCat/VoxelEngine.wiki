@@ -66,3 +66,44 @@ Vertex buffers can be wrapped in a `mesh_component` and used within the ECS to r
 ```c++
 game::client->add_component(my_entity, mesh_component { std::move(compound_buffer) });
 ``` 
+  
+Note that the type of the vertex used within each buffer is checked against the inputs of the shader when it is used. If the shader expects a different kind of vertex than the one provided, an assert will be triggered.
+
+## Uniforms
+Uniforms are values that remain constant during the rendering of multiple vertices, like the transform of the rendered entity, the position of the camera and the lighting of the scene. Uniforms can be set on both at the buffer as well as at the pipeline level.
+When both the pipeline and the buffer provide a value for a uniform, a `combine_function` is used to combine the two values.
+
+```c++
+shared<gfx::pipeline> pipeline = get_pipeline();
+shared<gfx::vertex_buffer> vbo = get_vbo();
+
+// Shader will use pipeline_transform * vbo_transform when rendering.
+// Note: when no combine function is provided, the VBO value overrides the pipeline value.
+pipeline.set_uniform_value<mat4f>("transform", mat4f { ... });
+vbo.set_uniform_value<mat4f>("transform", mat4f { ... }, combine_functions::multiply);
+```
+
+The following objects can be used as uniforms:
+- Any scalar or tensor object that has a corresponding GLSL type (ints, floats, vectors, matrices, etc.) and arrays or structs containing said objects.
+- Any object that implements the `uniform_convertible` CRTP interface (typically ECS components).
+- Pointers to objects implementing the `uniform_convertible` CRTP interface, given that they remain valid while they are used.
+- Any object that implements the `uniform_sampler` interface (typically texture atlases).
+- Any callable object that produces a valid uniform value when invoked.
+- Any object that derives from the `uniform` class (Typically only used internally).
+  
+Note that the type of each uniform is checked against the inputs of the shader when it is used. If the shader expects a different kind of uniform than the one provided, an assert will be triggered.  
+  
+When using the `system_renderer`, a list of components can be provided that are directly used as uniforms. For example it is possible to automatically use the transform component of each entity as the transform used while rendering it. Components used in this way must implement the `uniform_convertible` CRTP interface:
+```c++
+auto [ecs_system_id, ecs_system] = game::client->add_system(system_renderer<
+   meta::pack<transform_component>,   // Use entity transform as uniform.
+   meta::pack<my_render_tag>          // Only render entities with a render tag.
+> { pipeline }) ;
+
+// Entity will be rendered at position [10, 10, 10].
+auto entt = game::client->create_entity(
+   my_render_tag { },
+   transform_component { .position = vec3f { 10, 10, 10 } },
+   mesh_component { make_shared<gfx::unindexed_vertex_buffer<vertex_t>>(create_mesh()) }
+);
+```
