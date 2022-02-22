@@ -66,10 +66,32 @@ To get the visibility of entities managed by the system, two methods are provide
 #### Component Synchronization
 To actually synchronize components, the `system_synchronizer` ECS system is used. The system accepts a list of component types to synchronize, as well as a list of required and excluded tags. The tags themselves are not synchronized.
 ```c++
+using synced_components = meta::pack<transform_component, motion_component, voxel_component>;
+auto [sync_sys_id, sync_sys] = server_instance->add_system(system_synchronizer<synced_components>(vis_sys));
 ```
 Components synchronized by the `system_synchronizer` must be:
-- Serializable using `serialize::to_bytes` and `serialize::from_bytes` or be *partially synchronizable*. Most types will already be serializable by default, but a custom serializer can also be provided.
+- Serializable using `serialize::to_bytes` and `serialize::from_bytes` or be [*partially synchronizable*](https://github.com/ClawmanCat/VoxelEngine/wiki/Client-&-Server#partial-synchronization). Most types will already be serializable by default, but a custom serializer can also be provided.
 - Not marked with `non_synchronizable_tag`.
+
+To save bandwidth, components are only synchronized when they are added, removed or changed. When components are added or removed, this information is synchronized immediately. When components are changed, a synchronization interval is used to reduce bandwidth for very rapidly changing components. This interval can be set on a per-component basis.
+```c++
+sync_sys.set_sync_rate<transform_component>(10ms);
+```
+
+Just like the `system_entity_visibility` can be used to determine the visibility of an entity on a per-instance basis, the `system_synchronizer` can be used to further reduce synchronized information by excluding components on a per-instance, per-entity and per-component basis. This can be achieved using the `add_per_entity_rule` method:
+```c++
+auto sync_rule = [] (instance_id remote, registry& r, entt::entity e, const auto& component) {
+   return !component.is_secret;
+};
+
+sync_sys.add_per_entity_rule<
+   decltype(sync_rule),
+   potentially_secret_component,        // Affected component type.
+   meta::pack<dont_sync_secrets_tag>,   // (Optional) Entity must have required tags to be affected by rule.
+   meta::pack<always_sync_secrets_tag>  // (Optional) Entity must not have excluded tags to be affected by rule.
+>(sync_rule);
+```
+Note that per-entity rules must be invoked for every entity matching the given component set every time the system is updated. This makes this method more performance-intensive than simply adding an exclude tag to the system. As such, the latter should be preferred when possible.
 
 #### Change Validation
 TODO
