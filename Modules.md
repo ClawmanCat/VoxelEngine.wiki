@@ -4,4 +4,4 @@ The game engine itself is contained within the `VoxelEngine` subdirectory of the
 - Voxel Spaces (`./voxel`)
 - Client & Server (`./clientserver`)
 - Event System (`./event`)
-- Input Management (`./input`)
+- [Input Management](https://github.com/ClawmanCat/VoxelEngine/wiki/Input-Management) (`./input`)
