@@ -191,6 +191,9 @@ void main() {
 ## Shaders
 TODO
 
+#### GLSL Extensions
+TODO
+
 ## Rendering Pipelines
 TODO
 
