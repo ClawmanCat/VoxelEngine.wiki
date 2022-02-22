@@ -50,13 +50,26 @@ Synchronization happens according to several key rules:
 - The server decides what entities exist. The client may not add or remove entities itself.
 - Each client has a view containing either some or all entities on the server (determined by the `system_entity_visibility` ECS system). The client cannot access or modify entities not contained in this view.
 - Each side has a `change_validator` containing rules on what changes the other side may make to the local state. The default behaviour is for the server to deny all changes made by clients, and for the client to accept all changes made by the server.
-- No components are synchronized unless a `system_synchronizer` is added to synchronize said components.
+- No components are synchronized unless a `system_synchronizer` is added to synchronize said components. Both sides of the connection can add such a system, but any changes sent are subject to the approval of the other side's `change_validator`.
 
 #### Entity Visibility
-TODO
+Entity visibility is managed by the `system_entity_visibility` ECS system. When this system is created, a rule must be provided to determine what entities are visible to what remotes:
+```c++
+auto [vis_sys_id, vis_sys] = server_instance->add_system(system_entity_visibility<>{
+   [] (const registry& r, entt::entity e, const message_handler* conn) -> bool { ... }
+});
+```
+To get the visibility of entities managed by the system, two methods are provided:
+- `visibility_for_remote` returns a view of all entities that were visible to the remote the last time the system was updated. For each entity a `visibility_status` is provided, which is either `INVISIBLE`, `VISIBLE`, `BECAME_VISIBLE` or `BECAME_INVISIBLE`.
+- `is_visible` returns whether or not a given entity is visible to the given remote. If the entity was not present in the ECS the last time the system was updated, the rule is invoked directly to retrieve the visibility status.
 
 #### Component Synchronization
-TODO
+To actually synchronize components, the `system_synchronizer` ECS system is used. The system accepts a list of component types to synchronize, as well as a list of required and excluded tags. The tags themselves are not synchronized.
+```c++
+```
+Components synchronized by the `system_synchronizer` must be:
+- Serializable using `serialize::to_bytes` and `serialize::from_bytes` or be *partially synchronizable*. Most types will already be serializable by default, but a custom serializer can also be provided.
+- Not marked with `non_synchronizable_tag`.
 
 #### Change Validation
 TODO
