@@ -177,5 +177,6 @@ auto& light_2 = reg.get_component<light_component>(c.get_id());
 
 ## Differences with ENTT
 For people that are already familliar with the ENTT library, the fork used by the engine makes some changes users should be aware of:
-- ETO is still applied, but is completely transparent. Methods returning components return references, like they would for any other component, and usage of ETO is automatically disabled for components that are not trivally movable and destructable. 
+- [ETO](https://github.com/skypjack/entt/wiki/Crash-Course:-entity-component-system#empty-type-optimization) is still applied, but is completely transparent. Methods returning components return references, like they would for any other component, and usage of ETO is automatically disabled for components that are not trivally movable and destructable. 
+- As a consequence of the above, ETO is not applied to [non-standard-layout types](https://en.cppreference.com/w/cpp/named_req/StandardLayoutType).
 - Exclude-only and include-everything views are supported, as well as views over non-registry objects, like `entt::storage` (Even without its usual mix-ins) and `entt::sparse_set`.
