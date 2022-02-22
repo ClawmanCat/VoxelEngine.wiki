@@ -1,0 +1,68 @@
+## Instances & Connections
+The engine can be used in both a singleplayer as well as a multiplayer configuration. Each side, client, server or an unified combination of both, is known as an `instance`. Each instance contains the ECS, as well as information about any other instances connected to it. The engine contains three different types of instance:
+- Direct instantiations of the `instance` base class are known as *unified instances*. These are used in situations where having a separate client and server is not desirable.
+- A `client` is an instance made to be connected to a single other instance (the server).
+- A `server` is an instance made to be connected to many other instances (the clients).
+
+Note that all information below only applies to `client` and `server` instances. In the case of unified instances no synchronization is required.
+
+Except for unified instances, each instance class accepts one or more `message_handler` objects, representing a connection to some other instance. This can be a local connection within the application itself, or a socket connection connecting two instances over the internet.
+The engine offers several utility functions to manage the creation of such connections:
+
+#### Creating a local connection
+```c++
+auto client_instance = make_shared<client>();
+auto server_instance = make_shared<server>();
+connect_local(*client_instance, *server_instance);
+```
+
+#### Creating a socket connection
+```c++
+std::string hostname = ...; // Hostname for the server.
+u16 port = ...;             // Port the server is hosted on.
+
+// In the server application:
+auto server_instance = make_shared<server>();
+host_server(*server_instance, port);
+
+// In the client application:
+auto client_instance = make_shared<client>();
+connect_remote(*client_instance, hostname, port);
+```
+
+#### Hosting a locally-running server:
+Note that a server can be simultaneously hosted as well as connected locally, allowing a locally running game to also accept remote connections at the same time:
+```c++
+auto client_instance = make_shared<client>();
+auto server_instance = make_shared<server>();
+connect_local(*client_instance, *server_instance);
+host_server(*server_instance, port);
+```
+
+The engine does not currently attempt to do any kind of NAT-traversal, so port-forwarding is a requirement when hosting a server to be accessed over the internet.
+
+#### Messages and the MTR
+TODO
+
+#### ECS Synchronization
+After a connection has been made, it is usually desirable to synchronize part or all of the server ECS state to the client, or sometimes even the other way around. The engine offers various systems that can be added to the ECS to facilitate automatic synchronization of entities and their components.  
+Synchronization happens according to several key rules:
+- The server decides what entities exist. The client may not add or remove entities itself.
+- Each client has a view containing either some or all entities on the server (determined by the `system_entity_visibility` ECS system). The client cannot access or modify entities not contained in this view.
+- Each side has a `change_validator` containing rules on what changes the other side may make to the local state. The default behaviour is for the server to deny all changes made by clients, and for the client to accept all changes made by the server.
+- No components are synchronized unless a `system_synchronizer` is added to synchronize said components.
+
+#### Entity Visibility
+TODO
+
+#### Component Synchronization
+TODO
+
+#### Change Validation
+TODO
+
+#### Remote Initialization
+TODO
+
+#### Partial Synchronization
+TODO
