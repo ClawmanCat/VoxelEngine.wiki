@@ -44,7 +44,7 @@ The engine does not currently attempt to do any kind of NAT-traversal, so port-f
 #### Messages and the MTR
 TODO
 
-#### ECS Synchronization
+## ECS Synchronization
 After a connection has been made, it is usually desirable to synchronize part or all of the server ECS state to the client, or sometimes even the other way around. The engine offers various systems that can be added to the ECS to facilitate automatic synchronization of entities and their components.  
 Synchronization happens according to several key rules:
 - The server decides what entities exist. The client may not add or remove entities itself.
