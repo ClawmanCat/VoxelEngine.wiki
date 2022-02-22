@@ -41,7 +41,7 @@ host_server(*server_instance, port);
 
 The engine does not currently attempt to do any kind of NAT-traversal, so port-forwarding is a requirement when hosting a server to be accessed over the internet.
 
-#### Messages and the MTR
+## Messages and the MTR
 TODO
 
 ## ECS Synchronization
