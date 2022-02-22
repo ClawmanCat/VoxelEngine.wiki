@@ -187,3 +187,15 @@ void main() {
    color = texture(textures[texture_index], uv);
 }
 ```
+
+## Shaders
+TODO
+
+## Rendering Pipelines
+TODO
+
+#### Simple Pipeline
+TODO
+
+#### PBR Pipeline
+TODO
