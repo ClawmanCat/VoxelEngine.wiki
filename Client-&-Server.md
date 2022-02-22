@@ -94,10 +94,65 @@ sync_sys.add_per_entity_rule<
 Note that per-entity rules must be invoked for every entity matching the given component set every time the system is updated. This makes this method more performance-intensive than simply adding an exclude tag to the system. As such, the latter should be preferred when possible.
 
 #### Change Validation
-TODO
+Whenever a change is received from a remote instance, the `change_validator` is invoked to verify whether or not that instance is allowed to make said change to the local state. The default behaviour is for the client to accept all changes from the server, and for the server to deny all changes from its clients. This behaviour can be modified by adding rules to the system:
+```c++
+// Allow players to update their own position.
+auto rule = [] (instance_id remote, const registry& r, entt::entity e, const auto* old_val, const auto* new_val) {
+   if (!old_value || !new_value) return false; // Adding or removing components is not allowed.
+
+   // Check if entity is a player, then check if its the same player making the change.
+   if (const auto* player_tag = r.template try_get_component<typename player::player_controller>(e); player_tag) {
+      if (player_tag->controlled_by == remote) {
+         return check_valid_motion(r, e, old_val, new_val); // Check if this is a valid motion.
+      }
+   }
+
+   return false;
+}
+
+server_instance->get_validator().add_rule_for<transform_component>(rule);
+```
+
+Additionally, a `change_validator` accepts a `system_entity_visibility` that it can use to automatically deny changes to entities the remote instance cannot see, and a `system_synchronizer` to automatically set a behaviour for all synchronized components:
+```c++
+server_instance->get_validator().set_visibility_system(&vis_sys);
+server_instance->get_validator().set_default_for_synced_components(&sync_sys, change_result::FORBIDDEN);
+```
 
 #### Remote Initialization
-TODO
+Quite often, it is desirable to run some form of entity constructor on the remote instance when the entity is first synchronized, for example to add a mesh component to an entity on the client side after synchronizing it from the server. This can be done using `system_remote_initializer`. The system maps component types to initializer functions. When a component of such a type is first added, the initializer is invoked:
+```c++
+auto [init_id, init_sys] = client_instance->add_system(system_remote_initializer {});
+
+init_sys.add_initializer<entity_cat_tag>([] (registry& r, entt::entity e, const entity_cat_tag& cmp) {
+   r.set_component(e, mesh_component { get_cat_mesh() });
+});
+```
 
 #### Partial Synchronization
-TODO
+For more complex components, it is not always desirable to synchronize by serializing the entire component. Instead a messaging system can be used using the `partially_synchronizable` CRTP interface. This provides the component with methods to either send a message to a given remote, or broadcast a message to all remotes that have visibility of entity containing the component. A separate method must be provided to handle such messages on the instance of the component on the remote instance.
+```c++
+class big_component : public partially_synchronizable<big_component> {
+   struct int_changed_message { u32 index; u32 value; };
+public:
+   void set_int(u32 where, u32 value) {
+      my_ints[where] = value;
+      broadcast_message(int_changed_message { where, value });
+   }
+
+   template <typename Msg> void on_message_received(const Msg& msg, instance_id remote) {
+      if constexpr (std::is_same_v<Msg, int_changed_message>) {
+         my_ints[msg.index] = msg.value;
+      }
+   } 
+private:
+   std::array<u32, 1'000'000> my_ints;
+};
+```
+
+Additionally, `partially_synchronizable` provides the following callbacks that may be overloaded:
+- `on_component_added_wrapped`: replaces `on_component_added`, since it is used as a base class method.
+- `on_added_to_remote`: invoked when the component is added to a remote instance.
+- `on_removed_from_remote`: invoked when the component is removed from a remote instance.
+
+Note that `partially_synchronizable` types must be default constructible so they can be constructed on the remote, or manually overload `to_bytes` and `from_bytes` to provide a way to perform said remote initialization. Additionally `partially_synchronizable` types must still be added to a `system_synchronizer` in order to perform synchronization.
