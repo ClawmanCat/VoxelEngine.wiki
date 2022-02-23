@@ -30,7 +30,7 @@ auto client_instance = make_shared<client>();
 connect_remote(*client_instance, hostname, port);
 ```
 
-#### Hosting a locally-running server:
+#### Hosting a locally-running server
 Note that a server can be simultaneously hosted as well as connected locally, allowing a locally running game to also accept remote connections at the same time:
 ```c++
 auto client_instance = make_shared<client>();
