@@ -167,7 +167,7 @@ Quite often, it is desirable to run some form of entity constructor on the remot
 ```c++
 auto [init_id, init_sys] = client_instance->add_system(system_remote_initializer {});
 
-init_sys.add_initializer<entity_cat_tag>([] (registry& r, entt::entity e, const entity_cat_tag& cmp) {
+init_sys.add_initializer([] (registry& r, entt::entity e, const entity_cat_tag& cmp) {
    r.set_component(e, mesh_component { get_cat_mesh() });
 });
 ```
