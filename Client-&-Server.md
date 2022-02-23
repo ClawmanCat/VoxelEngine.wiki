@@ -42,7 +42,50 @@ host_server(*server_instance, port);
 The engine does not currently attempt to do any kind of NAT-traversal, so port-forwarding is a requirement when hosting a server to be accessed over the internet.
 
 ## Messages and the MTR
-TODO
+Internally, instances communicate with messages. Each instance has a `message_type_registry` (MTR), which maps message types to the data types contained within said messages. The engine internally assures that both sides of the connection agree on this mapping.
+New message types can be declared by simply adding them to the instance's MTR, but they are also automatically registered when first sending a message or adding a message handler:
+```c++
+struct my_message { int x, y; };
+
+// Server-side:
+instance_id remote = ...;
+server->get_connection(remote)->send_message("my_message", my_message { ... });                 // OK.
+server->get_connection(remote)->send_message("my_message", 3);                                  // Assert fail: inconsistent message type.
+
+// Client-side:
+client->get_server_connection()->add_handler("my_message", [] (const int& msg) { ... });        // Assert fail: inconsistent message type.
+client->get_server_connection()->add_handler("my_message", [] (const my_message& msg) { ... }); // OK.
+```
+Note that all methods that take a parameter of type `mtr_identifier auto`, will accept both the name of the message type, as well as the MTR ID:
+```c++
+const auto& msg_type = server->get_mtr().get_type("my_message");
+server->get_connection(remote)->send_message(msg_type.id, my_message { ... });
+```
+
+#### Core Messages
+Several message types are pre-registered by the engine. These are known as *core message types* and are automatically registered on any instance using the same MTR ID. These include message types to synchronize the MTR between both sides and to perform ECS synchronization. It is not possible for users to add new core message types. A list of core message types can be found in `VoxelEngine/clientserver/core_messages`.
+
+#### Bypassing the Message System
+It is possible to create messages that are completely ignored by the engine's messaging system, for example to send data over the underlying socket connection directly in the case of a multiplayer setup. This is done by adding the `msg_ignore_this` MTR ID to the message, which can be done by calling `make_message_ignored`. The other side can remove this tag from the message again by calling `make_message_unignored`:
+```c++
+// Server-side:
+session_id remote = ...;
+
+auto server_conn = server->get_object<shared<connection::socket_server>>("ve.connection");
+server_conn->get_session(remote)->add_one_time_handler([] (const connection::message_received_event& e) {
+   if (is_message_ignored(e.message)) {
+      auto msg = serialize::from_bytes<my_message>(make_message_unignored(e.message));
+      do_stuff(msg);
+   }
+});
+
+// Client-side:
+auto bytes = serialize::to_bytes(my_message { ... });
+make_message_ignored(bytes);
+
+auto client_conn = client->get_object<shared<connection::socket_client>>("ve.connection");
+client_conn->get_session()->send_message(bytes);
+```
 
 ## ECS Synchronization
 After a connection has been made, it is usually desirable to synchronize part or all of the server ECS state to the client, or sometimes even the other way around. The engine offers various systems that can be added to the ECS to facilitate automatic synchronization of entities and their components.  
