@@ -21,11 +21,11 @@ connect_local(*client_instance, *server_instance);
 std::string hostname = ...; // Hostname for the server.
 u16 port = ...;             // Port the server is hosted on.
 
-// In the server application:
+// Server-side:
 auto server_instance = make_shared<server>();
 host_server(*server_instance, port);
 
-// In the client application:
+// Client-side:
 auto client_instance = make_shared<client>();
 connect_remote(*client_instance, hostname, port);
 ```
