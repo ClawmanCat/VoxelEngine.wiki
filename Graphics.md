@@ -189,16 +189,127 @@ void main() {
 ```
 
 ## Shaders
-TODO
+The engine supports shaders written in GLSL, with some optional [extra functionality](https://github.com/ClawmanCat/VoxelEngine/wiki/Graphics#glsl-extensions). Each shader consists of one or more stages. What kind of stages a shader consists of depends on the shader type. Shaders are managed through the `shader_cache`, which automatically loads, caches and reflects over shaders as they are needed:
+```c++
+// Finds all shaders in the shader folder matching the given name (SHADER_DIR/my_shader.vert.glsl, SHADER_DIR/my_shader.frag.glsl, etc.).
+auto shader_from_name = gfx::shader_cache::instance().get_or_load_shader("my_shader");
+
+// Equivalent to above, but uses the given directory instead of the default shader directory.
+fs::path my_dir = ...;
+auto shader_from_dir = gfx::shader_cache::instance().get_or_load_shader(my_dir, "my_shader");
+
+// Loads each shader stage from a file in the list and combines them into a single shader with the given name.
+std::vector<fs::path> my_shader_stages { ... };
+auto shader_from_list = gfx::shader_cache::instance().get_or_load_shader(my_shader_stages, "my_shader");
+
+// Once the shader has been loaded once, it can be retrieved again using just the name.
+auto shader_from_cache = gfx::shader_cache::instance().get_shader("my_shader");
+```
+Internally, the engine uses the `shader_compiler` class to perform shader compilation. This class can also be used directly if shader caching is not desired. Along with the shader object itself, reflection data is generated, which can be obtained by calling `shader.get_reflection()`.
+  
+The engine is built so that different shader pipeline types (Compute, Ray-tracing, etc.) can be added later, and thus have an associated pipeline type. The pipeline type is deduced from the file extensions of the shader stage files. Currently, the engine only supports rasterization pipelines:
+
+**Rasterization Pipeline**  
+The rasterization pipeline is the typically used pipeline for rendering. Shaders of this type must provide at least a vertex and a fragment stage. The vertex stage can be a vertex shader (`.vert.glsl`) or a G-Buffer input shader (`.g_input.glsl`). The difference between these two is purely semantic: the G-Buffer input shader is typically used to indicate that the shader generates a screen-filling quad, and thus has no vertex buffer inputs.
+
+| Stage | Type | Required |
+| :---: | ---- | :------: |
+| Vertex | Either: <br /> `.vert.glsl` (Vertex Shader) <br /> `.g_input.glsl` (G-Buffer Input Shader) | Yes |
+| Tesselation Control | `.tctrl.glsl` (Tesselation Control Shader) | No |
+| Tesselation Evaluation | `.teval.glsl` (Tesselation Evaluation Shader) | No |
+| Geometry | `.geo.glsl` (Geometry Shader) | No |
+| Fragment | `.frag.glsl` (Fragment Shader) | Yes |
 
 #### GLSL Extensions
-TODO
+Unlike normal GLSL shaders, the engine allows the usage of `#include` to include other shader files (Typically with the extension `.util.glsl` although this is not enforced.) Furthermore, the engine defines several preprocessor macro's that can be used within each shader:
+| Name | Value |
+| --- | --- |
+| `VE_GRAPHICS_API` | A lowercase string containing the name of the graphics API, e.g. `opengl`. |
+| `VE_MAX_VS_SAMPLERS` | The number of samplers that can be bound in a vertex shader. |
+| `VE_MAX_FS_SAMPLERS` | The number of samplers that can be bound in a fragment shader. <br /> This is the size of the array of samplers that is provided as an uniform when using a texture atlas with `set_uniform_producer`. |
+| `VE_MAX_SAMPLERS` | The number of samplers that can be bound in total. |
+| `VE_MAX_UBO_SIZE` | The maximal size in bytes of an Uniform Buffer Object (UBO). |
+
+Additional macros can be provided to the shader compiler by editing the `CompileOptions`:
+```c++
+auto options = gfx::shader_cache::instance().get_compile_options();
+options.AddMacroDefinition("macro_name", "macro_value");
+
+gfx::shader_cache::instance().set_compile_options(options);
+``` 
 
 ## Rendering Pipelines
-TODO
+Users can create their own rendering pipelines by extending the pipeline class, but the engine also provides some built-in pipelines that can be used directly:
 
-#### Simple Pipeline
-TODO
+#### Single Pass Pipeline
+The use of the `single_pass_pipeline` is twofold: it both serves as the simplest possible rendering pipeline, accepting a shader and then simply performing a rendering operation using that shader as well as being usable as a building block for more complex shader pipelines:
+```c++
+// Creating a simple rendering pipeline:
+using vertex_t = gfx::vertex_types::texture_vertex_3d;
+
+auto pipeline = make_shared<gfx::single_pass_pipeline>(
+   /* Render Target: */ window->get_canvas(), 
+   /* Shader:        */ gfx::shader_cache::instance().get_or_load_shader<vertex_t>("simple")
+);
+```
+
+```c++
+// Creating a multi-pass pipeline from single pass pipeline subpasses:
+class my_pipeline : public gfx::pipeline {
+public:
+   explicit my_pipeline(shared<render_target> target) 
+      : pipeline(&gfx::pipeline_category::RASTERIZATION, std::move(target)) 
+   {
+      setup_passes();
+   }
+
+   void draw(const draw_data& data) override {
+      if (!get_target()->requires_rendering_this_frame()) return;
+
+      // Push current pipeline and its uniforms to draw state.
+      raii_tasks on_destruct;
+
+      data.ctx->pipelines.push(this);
+      on_destruct.add_task([&] { data.ctx->pipelines.pop(); });
+      data.ctx->uniform_state.push_uniforms(this);  
+      on_destruct.add_task([&] { data.ctx->uniform_state.pop_uniforms(); });
+
+      // Typically, only internal render targets (i.e. not the final one provided in the constructor) are cleared.
+      // This allows multiple pipelines to draw to the same final target, without one destroying the result of the other.
+      // Note that window canvas render targets get cleared automatically anyway after each frame is shown.
+      geometry_pass->get_target()->clear();
+
+      // Use a screen filling quad as the input for lighting pass.
+      draw_data quad_data = draw_data_to_g_input(data);
+      geometry_pass->draw(data);
+      lighting_pass->draw(quad_data);
+   }
+private:
+   shared<gfx::single_pass_pipeline> geometry_pass, lighting_pass;
+
+   void setup_passes(void) {
+      // When we create a multi-pass pipeline, we usually want to create a render target for each subpass,
+      // and then bind the outputs of each subpass to the inputs of the next one.
+      // The engine provides a method to easily perform such chaining. For the actual implementation, see
+      // VoxelEngine/platform/graphics/<API>/pipeline/chainer.hpp.
+      auto geometry_pass_shader = ...;
+      auto lighting_pass_shader = ...;
+
+      auto subpass_geometry = gfx::pipeline_chain_subpass { geometry_pass_shader };
+      subpass_geometry.add_depth_attachment("depth");
+      subpass_geometry.add_color_attachments({ "color", "position", "normal", "material" });
+
+      // Note: "g_" indicates prefix to be used for the uniform names,
+      // e.g. geometry pass color attachment will map to uniform g_color in lighting pass.
+      // Note: last subpass has no attachments, since its target will be the final target of the pipeline.
+      auto subpass_lighting = gfx::pipeline_chain_subpass { lighting_pass_shader, "g_" };
+
+      auto subpasses = create_pipeline_chain({ std::move(subpass_geometry), std::move(subpass_lighting) }, get_target());
+      geometry_pass = std::move(subpasses[0]);
+      lighting_pass = std::move(subpasses[1]);
+   }
+};
+```
 
 #### PBR Pipeline
-TODO
+The engine offers the `multipass_pbr_pipeline` pipeline for performing deferred physically based rendering. The usage of this pipeline is identical to that of the `single_pass_pipeline`, except its vertex type is hardcoded to be `material_vertex_3d` and a uniform `U_Lighting` must be provided of type `gfx::lighting_data`.
