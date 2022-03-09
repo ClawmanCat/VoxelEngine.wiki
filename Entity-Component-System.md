@@ -116,16 +116,19 @@ v7.each([] (auto entt, auto& transform, auto& motion) { ... });
 ``` 
 
 ## Systems
-Systems are classes that implement the `system` CRTP interface. A system class must provide a list of included and excluded components, as well as an update function which accesses all entities that have these components:
+Systems are classes that implement the `system` CRTP interface. A system class must provide a list of included and excluded components, and optionally an update function which accesses all entities that have these components:
 
 ```c++
+template <template <typename System> typename... Mixins>
 class my_system : public system<
-   my_system, 
+   my_system<Mixins...>, 
    meta::pack<transform_component, motion_component>, // Included components
-   meta::pack<immovable_component>                    // Excluded components
+   meta::pack<immovable_component>,                   // Excluded components
+   deduce_component_access,                           // Components accessed by the system (for thread-safety).
+   Mixins...
 > {
 public:
-   void update(registry& owner, view_type view, nanoseconds dt) {
+   void on_system_update(registry& owner, view_type view, nanoseconds dt) {
       const float dt_seconds = float(dt.count()) / 1e9f;      
 
       for (auto entt : view) {
@@ -140,10 +143,34 @@ public:
 ```
 
 Additionally, a system may do any of the following:
+- Provide a method with signature `static u8 access_mode_for_component<T>(void)` for every T in `AccessedComponents`, returning how a given accessed component is used by the system. Returned value should be one or more `system_access_mode` values, bitwise OR'ed together. If no such function is provided, the engine assumes the system may access the component in any possible way (read / write / add / remove).
+- Provide a method with signature `static bool has_unsafe_side_effects(void)`. If this method returns true, the system is assumed to be non-threadsafe, and will always be invoked on the main thread and no other systems will be invoked concurrently to it. The default is to return true.
 - Provide a method with signature `u16 get_priority(void) const`, which determines when the system will be updated compared to other systems.
-- Provide a method with signature `void init(registry&)`, which will be invoked when the system is added to a registry.
-- Provide a method with signature `void uninit(registry&)`, which will be invoked when the system is removed from a registry.
-- Use `meta::pack<create_empty_view_tag>` as its list of required components to create an empty view when the system is updated. 
+- Provide a method with signature `void on_system_added(registry&)`, which will be invoked when the system is added to a registry.
+- Provide a method with signature `void on_system_removed(registry&)`, which will be invoked when the system is removed from a registry.
+- Use `create_empty_view` as its list of required components to create an empty view when the system is updated. (Note: setting the required component list to `meta::pack<>` matches ALL entities.)
+- Use `deduce_component_access` as its list of accessed components to automatically use all included and excluded components as accessed components (Note: excluded components still count as accessed since they are used to filter the view.).
+
+#### Mixins
+A system can have mixins added to it. Each provided mixin becomes a base class of the system, extending its functionality with the contents of the mixin. A mixin should implement the `system_mixin` CRTP-interface and be a template class of the form `template <typename System> class my_mixin { ... }`. The mixin will receive the type of the system it is extending as a template parameter when it is added to a system.  
+Note that because mixins are used as base classes of the system they extend, the system is an [incomplete type](https://en.cppreference.com/w/cpp/language/type#Incomplete_type) when it is passed as a template parameter to the mixin. This means the restrictions that C++ imposes on working with incomplete types apply.
+
+```c++
+template <typename System> class my_mixin : public system_mixin<
+   my_mixin<System>,
+   System,
+   meta::pack<transform_component> // Accessed components
+> { ... };
+
+template <template <typename System> typename... Mixins>
+class my_system : public system<...> { ... };
+
+
+registry reg;
+auto [id, system] = reg.add_system(my_system<my_mixin> { ... });
+```
+
+The `system_mixin` provides a set of overridable methods similar to that of the system interface (Notably `access_mode_for_component`, `has_unsafe_side_effects` and callbacks for adding, removing and updating the system.), except instead of `on_system_[added|removed|update]` methods, the interface provides `[before|after]_system_[added|removed|update]` methods, which are invoked before and after the methods of the system the mixin belongs to.
 
 ## Static Entities
 While an Entity Component System offers a lot more flexibility compared to an OO-based approach, one feature it notably lacks is the concept of a class as a template for many identical or nearly-identical entities. The engine resolves this through the addition of so-called static entities: entities that are generated from a class, but still function as a normal entity within the ECS:
@@ -180,3 +207,4 @@ For people that are already familliar with the ENTT library, the fork used by th
 - [ETO](https://github.com/skypjack/entt/wiki/Crash-Course:-entity-component-system#empty-type-optimization) is still applied, but is completely transparent. Methods returning components return references, like they would for any other component, and usage of ETO is automatically disabled for components that are not trivally movable and destructable. 
 - As a consequence of the above, ETO is not applied to [non-standard-layout types](https://en.cppreference.com/w/cpp/named_req/StandardLayoutType).
 - Exclude-only and include-everything views are supported, as well as views over non-registry objects, like `entt::storage` (Even without its usual mix-ins) and `entt::sparse_set`.
+- Two views that contain the same component can be merged, and the resulting view will not contain the component twice. A check is performed to assert that both component pools are actually the same.
