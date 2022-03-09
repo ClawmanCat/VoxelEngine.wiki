@@ -313,3 +313,10 @@ private:
 
 #### PBR Pipeline
 The engine offers the `multipass_pbr_pipeline` pipeline for performing deferred physically based rendering. The usage of this pipeline is identical to that of the `single_pass_pipeline`, except its vertex type is hardcoded to be `material_vertex_3d` and a uniform `U_Lighting` must be provided of type `gfx::lighting_data`.
+
+## Mixins
+As with other systems, the functionality of `system_renderer` can be extended with mixins. The engine currently provides the following mixins that can be added to renderer systems:
+
+#### Lighting Mixin
+The lighting mixin automatically generates a `gfx::lighting_data` uniform from the transform and light components of entities that have them. When using the engine-provided PBR pipeline, this mixin is required, as PBR-rendering cannot be performed without lighting data.  
+The lighting mixin is templatized with lists of included and excluded components. These can be used to select what entities will be used as light sources when rendering. To match the expected format for the system's mixin template-template-parameter, the helper template `lighting_mixin_for<Included, Excluded>::template type` can be used.
