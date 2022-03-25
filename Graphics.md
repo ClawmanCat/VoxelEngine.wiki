@@ -221,7 +221,8 @@ The rasterization pipeline is the typically used pipeline for rendering. Shaders
 | Fragment | `.frag.glsl` (Fragment Shader) | Yes |
 
 #### GLSL Extensions
-Unlike normal GLSL shaders, the engine allows the usage of `#include` to include other shader files (Typically with the extension `.util.glsl` although this is not enforced.) Furthermore, the engine defines several preprocessor macro's that can be used within each shader:
+Unlike normal GLSL shaders, the engine allows the usage of `#include` to include other shader files (Typically with the extension `.util.glsl` although this is not enforced). The `#pragma once` directive is also available to aid with this.  
+Furthermore, the engine defines several preprocessor macro's that can be used within each shader:
 | Name | Value |
 | --- | --- |
 | `VE_GRAPHICS_API` | A lowercase string containing the name of the graphics API, e.g. `opengl`. |
@@ -230,13 +231,48 @@ Unlike normal GLSL shaders, the engine allows the usage of `#include` to include
 | `VE_MAX_SAMPLERS` | The number of samplers that can be bound in total. |
 | `VE_MAX_UBO_SIZE` | The maximal size in bytes of an Uniform Buffer Object (UBO). |
 
-Additional macros can be provided to the shader compiler by editing the `CompileOptions`:
+#### Preprocessor
+The aforementioned changes from standard GLSL are achieved by a custom preprocessor which is invoked before shader source code is passed to the GLSL compiler. By default, the engine uses the [Boost.Wave](https://www.boost.org/doc/libs/1_78_0/libs/wave/index.html) preprocessor to perform preprocessing operations. It is possible to interact with this preprocessor directly to change the way in which shaders are parsed:
 ```c++
-auto options = gfx::shader_cache::instance().get_compile_options();
-options.AddMacroDefinition("macro_name", "macro_value");
+auto& compiler = gfx::shader_cache::instance().get_compiler();
+auto wave_preprocessor = compiler.get_preprocessor("ve.preprocessor"); // Default preprocessor
 
-gfx::shader_cache::instance().set_compile_options(options);
-``` 
+wave_preprocessor->add_include_path(MY_SHADER_DIR);
+wave_preprocessor->add_macro("MY_CONSTANT=11");
+wave_preprocessor->add_macro("MY_FN(X)=3*X+4 - (X * X)")
+
+// Add a custom action to modify the Boost.Wave context directly before it is used.
+using wave_context = typename gfx::preprocessors::wave_preprocessor<>::wave_context;
+wave_preprocessor->add_context_action([] (wave_context& wave_ctx, std::string& shader_src, arbitrary_storage& ve_ctx) { ... });
+```
+Furthermore, it is also possible to add new preprocessors to the compiler:
+```c++
+struct my_preprocessor : gfx::preprocessors::shader_preprocessor {
+   explicit my_preprocessor(std::string name, u16 priority = priority::NORMAL)
+      : shader_preprocessor(std::move(name), priority)
+   {}
+
+   // Modify shader source in some way.
+   void operator()(std::string& src, arbitrary_storage& context) const override { ... }
+};
+
+compiler.add_preprocessor(make_shared<my_preprocessor>("my_preprocessor"));
+```
+Preprocessors are invoked based on their priority. It is possible to pass data between different preprocessors by storing it in the context object.  
+By default, the context object already contains the name of the shader (`std::string ve.filename`), the full filepath (`fs::path ve.filepath`), the current shader stage (`const gfx::shader_stage* ve.shader_stage`), the current compiler options (`const shaderc::CompileOptions* ve.compile_options`) and a list of all previously invoked preprocessors (`std::vector<std::string> ve.completed_stages`).  
+  
+To extend the functionality of the preprocessor further, the [Boost.Preprocessor](https://www.boost.org/doc/libs/1_78_0/libs/preprocessor/doc/index.html) library is made available for use within shaders as well. It can be included with `#include "boost/preprocessor.hpp"` (The fact that it is a C++ header does not matter: it only contains preprocessor macros, and no actual C++ code), and used as one would in C or C++:
+```glsl
+#version 430
+#include "boost/preprocessor.hpp"
+
+#define REPEAT_CONTENT(Z, N, D) SomeFn(N);
+
+void main() {
+   // Expands to SomeFn(0); SomeFn(1); ... etc.
+   BOOST_PP_REPEAT(10, REPEAT_CONTENT, _);
+}
+```
 
 ## Rendering Pipelines
 Users can create their own rendering pipelines by extending the pipeline class, but the engine also provides some built-in pipelines that can be used directly:
