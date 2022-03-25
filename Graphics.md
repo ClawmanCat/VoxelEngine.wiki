@@ -327,32 +327,37 @@ private:
       // When we create a multi-pass pipeline, we usually want to create a render target for each subpass,
       // and then bind the outputs of each subpass to the inputs of the next one.
       // The engine provides a method to easily perform such chaining. For the actual implementation, see
-      // VoxelEngine/platform/graphics/<API>/pipeline/chainer.hpp.
+      // VoxelEngine/platform/graphics/<API>/pipeline/pipeline_builder.hpp.
       auto geometry_pass_shader = ...;
       auto lighting_pass_shader = ...;
 
-      auto subpass_geometry = gfx::pipeline_chain_subpass { geometry_pass_shader };
-      subpass_geometry.add_depth_attachment("depth");
-      subpass_geometry.add_color_attachments({ "color", "position", "normal", "material" });
+      auto geometry_pass_def = gfx::renderpass_definition { geometry_pass_shader };
+      geometry_pass_def.add_depth_attachment("depth");
+      geometry_pass_def.add_color_attachments({ "color", "position", "normal", "material" });
 
-      // Note: "g_" indicates prefix to be used for the uniform names,
+      // Note: name transform indicates how the name of the attachment is transformed to get the name of the uniform in the next stage.
       // e.g. geometry pass color attachment will map to uniform g_color in lighting pass.
       // Note: last subpass has no attachments, since its target will be the final target of the pipeline.
-      auto subpass_lighting = gfx::pipeline_chain_subpass { lighting_pass_shader, "g_" };
+      auto lighting_pass_def = gfx::renderpass_definition { lighting_pass_shader, gfx::name_transforms::add_prefix { "g_" } };
 
-      auto subpasses = create_pipeline_chain({ std::move(subpass_geometry), std::move(subpass_lighting) }, get_target());
-      geometry_pass = std::move(subpasses[0]);
-      lighting_pass = std::move(subpasses[1]);
+      move_into(
+         build_pipeline({ std::move(geometry_pass_def), std::move(lighting_pass_def) }, get_target()),
+         geometry_pass, lighting_pass
+      );
    }
 };
 ```
 
 #### PBR Pipeline
-The engine offers the `multipass_pbr_pipeline` pipeline for performing deferred physically based rendering. The usage of this pipeline is identical to that of the `single_pass_pipeline`, except its vertex type is hardcoded to be `material_vertex_3d` and a uniform `U_Lighting` must be provided of type `gfx::lighting_data`.
+The engine offers the `pbr_pipeline` class for performing deferred physically based rendering. The usage of this pipeline is identical to that of the `single_pass_pipeline`, except its vertex type is hardcoded to be `material_vertex_3d` and uniforms must be provided for lighting and bloom data.  
+This can be achieved by adding the associated mixins to the renderer managing the pipeline.
 
 ## Mixins
-As with other systems, the functionality of `system_renderer` can be extended with mixins. The engine currently provides the following mixins that can be added to renderer systems:
+As with other systems, the functionality of `system_renderer` can be extended with mixins. The engine currently provides the following mixins that can be added to renderer systems (Found in `VoxelEngine/ecs/systems/system_renderer_mixins.hpp`):
 
 #### Lighting Mixin
-The lighting mixin automatically generates a `gfx::lighting_data` uniform from the transform and light components of entities that have them. When using the engine-provided PBR pipeline, this mixin is required, as PBR-rendering cannot be performed without lighting data.  
+The lighting mixin extracts lighting data from entities with a `light_source` component, and makes them available to the rendering pipeline.
 The lighting mixin is templatized with lists of included and excluded components. These can be used to select what entities will be used as light sources when rendering. To match the expected format for the system's mixin template-template-parameter, the helper template `lighting_mixin_for<Included, Excluded>::template type` can be used.
+
+#### Bloom Mixin
+The lighting mixin manages the settings required for performing the bloom effect and makes them available to the rendering pipeline. 
