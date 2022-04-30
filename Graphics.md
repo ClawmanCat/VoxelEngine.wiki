@@ -222,7 +222,7 @@ The rasterization pipeline is the typically used pipeline for rendering. Shaders
 
 #### GLSL Extensions
 Unlike normal GLSL shaders, the engine allows the usage of `#include` to include other shader files (Typically with the extension `.util.glsl` although this is not enforced). The `#pragma once` directive is also available to aid with this.  
-Furthermore, the engine defines several preprocessor macro's that can be used within each shader:
+Furthermore, the engine defines several preprocessor macros that can be used within each shader:
 | Name | Value |
 | --- | --- |
 | `VE_GRAPHICS_API` | A lowercase string containing the name of the graphics API, e.g. `opengl`. |
@@ -230,6 +230,13 @@ Furthermore, the engine defines several preprocessor macro's that can be used wi
 | `VE_MAX_FS_SAMPLERS` | The number of samplers that can be bound in a fragment shader. <br /> This is the size of the array of samplers that is provided as an uniform when using a texture atlas with `set_uniform_producer`. |
 | `VE_MAX_SAMPLERS` | The number of samplers that can be bound in total. |
 | `VE_MAX_UBO_SIZE` | The maximal size in bytes of an Uniform Buffer Object (UBO). |
+
+The engine supports three new GLSL keywords: `UBO`, `SSBO` and `CONSTANT` which can be used to declare Uniform Buffers, Shader Storage Buffers and Specialization Constants respectively. The layout and binding are set automatically when these keywords are used. The engine assures bindings correctly match between different stages of the shader.
+```glsl
+UBO MyUBO { uint x; uint y; uint z; };
+SSBO MySSBO { float variable_length[]; };
+CONSTANT uint MyConstant = 34;
+```
 
 #### Preprocessor
 The aforementioned changes from standard GLSL are achieved by a custom preprocessor which is invoked before shader source code is passed to the GLSL compiler. By default, the engine uses the [Boost.Wave](https://www.boost.org/doc/libs/1_78_0/libs/wave/index.html) preprocessor to perform preprocessing operations. It is possible to interact with this preprocessor directly to change the way in which shaders are parsed:
