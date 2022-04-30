@@ -205,7 +205,8 @@ auto shader_from_list = gfx::shader_cache::instance().get_or_load_shader(my_shad
 // Once the shader has been loaded once, it can be retrieved again using just the name.
 auto shader_from_cache = gfx::shader_cache::instance().get_shader("my_shader");
 ```
-Internally, the engine uses the `shader_compiler` class to perform shader compilation. This class can also be used directly if shader caching is not desired. Along with the shader object itself, reflection data is generated, which can be obtained by calling `shader.get_reflection()`.
+Internally, the engine uses the `shader_compiler` class to perform shader compilation. This class can also be used directly if shader caching is not desired. Along with the shader object itself, reflection data is generated, which can be obtained by calling `shader.get_reflection()`.  
+It is possible to provide settings like preprocessor definitions when compiling shaders using the shader cache using the `settings` parameter. The shader cache may contains multiple instances of the same shader, compiled with different settings.  
   
 The engine is built so that different shader pipeline types (Compute, Ray-tracing, etc.) can be added later, and thus have an associated pipeline type. The pipeline type is deduced from the file extensions of the shader stage files. Currently, the engine only supports rasterization pipelines:
 
@@ -219,6 +220,23 @@ The rasterization pipeline is the typically used pipeline for rendering. Shaders
 | Tesselation Evaluation | `.teval.glsl` (Tesselation Evaluation Shader) | No |
 | Geometry | `.geo.glsl` (Geometry Shader) | No |
 | Fragment | `.frag.glsl` (Fragment Shader) | Yes |
+
+#### Recompilation & Respecialization
+Shaders can be dynamically recompiled and respecialized after they are created by simply calling `shader.recompile(gfx::shader_compile_settings { ... })` or `shader.respecialze(gfx::shader_specialize_settings { ... })`. 
+For both of these methods, a `*_with_cache`-version also exists, which automatically fetches the shader with the new settings from the cache if it exists, and stores the newly created shader in the cache if it does not find it there already.
+```c++
+shared<gfx::shader> my_shader = gfx::shader_cache::instance().get_or_load(...);
+gfx::shader_compile_settings compile_settings = gfx::shader_cache::instance().get_default_compile_options();
+gfx::shader_specialize_settings spec_settings = compile_settings.specialization_settings;
+
+// Change specialization constant 'x' to 11.
+spec_settings.template set_constant<u32>("x", 11);
+auto respecialized = my_shader.respecialize_with_cache(spec_settings); // Uses same cache used to create original shader.
+
+// Change preprocessor definition 'y' to 1.
+compile_settings.compiler_options.AddMacroDefinition("y", "1");
+auto recompiled = my_shader.recompile_with_cache(compile_settings);
+```
 
 #### GLSL Extensions
 Unlike normal GLSL shaders, the engine allows the usage of `#include` to include other shader files (Typically with the extension `.util.glsl` although this is not enforced). The `#pragma once` directive is also available to aid with this.  
@@ -268,7 +286,7 @@ compiler.add_preprocessor(make_shared<my_preprocessor>("my_preprocessor"));
 Preprocessors are invoked based on their priority. It is possible to pass data between different preprocessors by storing it in the context object.  
 By default, the context object already contains the name of the shader (`std::string ve.filename`), the full filepath (`fs::path ve.filepath`), the current shader stage (`const gfx::shader_stage* ve.shader_stage`), the current compiler options (`const shaderc::CompileOptions* ve.compile_options`) and a list of all previously invoked preprocessors (`std::vector<std::string> ve.completed_stages`).  
   
-To extend the functionality of the preprocessor further, the [Boost.Preprocessor](https://www.boost.org/doc/libs/1_78_0/libs/preprocessor/doc/index.html) library is made available for use within shaders as well. It can be included with `#include "boost/preprocessor.hpp"` (The fact that it is a C++ header does not matter: it only contains preprocessor macros, and no actual C++ code), and used as one would in C or C++:
+To extend the functionality of the preprocessor further, the [Boost.Preprocessor](https://www.boost.org/doc/libs/1_78_0/libs/preprocessor/doc/index.html) library is made available for use within shaders as well. It can be included with `#include "boost/preprocessor.hpp"` (The fact that it is a C++ header does not matter: it only contains preprocessor macros, and no actual C++ code), and can be used as one would in C or C++:
 ```glsl
 #version 430
 #include "boost/preprocessor.hpp"
